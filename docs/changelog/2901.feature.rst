@@ -1,0 +1,6 @@
+Add a ``--stable-seed-links`` CLI flag (and ``virtualenv.cli_run(["--stable-seed-links", DEST])`` library
+usage) for the ``app-data`` seeder on Linux. When enabled every seed package of the new environment is symlinked
+from a persistent, reset-proof ``stable-seed`` area of the app data cache, keyed by the SHA-256 digest of the
+selected wheel, and a ``seed-origin.json`` manifest mapping package names to wheel digests is written in the
+environment. Resetting the app data no longer breaks already delivered environments, while environments created
+after a reset always link to freshly built targets - by :user:`virtualenv`.

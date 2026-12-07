@@ -31,6 +31,11 @@ class AppData(ABC):
     def can_update(self):
         raise NotImplementedError
 
+    @property
+    def can_stable_seed(self):
+        """Whether this app data can host stable seed link images (persistent, writable cache)."""
+        raise NotImplementedError
+
     @abstractmethod
     def embed_update_log(self, distribution, for_py_version):
         raise NotImplementedError
@@ -45,6 +50,22 @@ class AppData(ABC):
 
     @abstractmethod
     def wheel_image(self, for_py_version, name):
+        raise NotImplementedError
+
+    @abstractmethod
+    def stable_seed_image(self, digest):
+        """
+        Path of a stable seed install image for a wheel with the given SHA-256 digest.
+
+        Stable images live outside the part of the cache that :meth:`reset` clears, so environments
+        linking against them keep working after a cache reset.
+        """
+        raise NotImplementedError
+
+    @property
+    @abstractmethod
+    def stable_seed_epoch(self):
+        """Identifier of the current stable seed generation, bumped every time the cache is reset."""
         raise NotImplementedError
 
     @contextmanager

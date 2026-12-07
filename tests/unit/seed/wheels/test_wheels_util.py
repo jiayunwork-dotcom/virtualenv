@@ -1,9 +1,21 @@
 from __future__ import annotations
 
+from hashlib import sha256
+
 import pytest
 
 from virtualenv.seed.wheels.embed import MAX, get_embed_wheel
 from virtualenv.seed.wheels.util import Wheel
+
+
+def test_wheel_digest_matches_file_sha256():
+    wheel = get_embed_wheel("pip", for_py_version=None)
+    hasher = sha256()
+    hasher.update(wheel.path.read_bytes())
+    assert wheel.digest == hasher.hexdigest()
+    # lowercase hexadecimal and cached
+    assert wheel.digest == wheel.digest.lower()
+    assert wheel.digest == Wheel(wheel.path).digest
 
 
 def test_wheel_support_no_python_requires(mocker):

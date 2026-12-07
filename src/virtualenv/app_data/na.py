@@ -10,6 +10,7 @@ class AppDataDisabled(AppData):
 
     transient = True
     can_update = False
+    can_stable_seed = False
 
     def __init__(self) -> None:
         pass
@@ -41,6 +42,13 @@ class AppDataDisabled(AppData):
         raise self.error
 
     def wheel_image(self, for_py_version, name):  # noqa: ARG002
+        raise self.error
+
+    def stable_seed_image(self, digest):  # noqa: ARG002
+        raise self.error
+
+    @property
+    def stable_seed_epoch(self):
         raise self.error
 
     def py_info_clear(self):

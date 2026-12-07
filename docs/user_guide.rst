@@ -136,6 +136,8 @@ at the moment has two types of virtual environments:
   operations, such as CPython 2 on Windows, PyPy2 on Windows, CPython3 on Posix, PyPy3 on Posix, and so on; for a full
   list see :option:`creator`).
 
+.. _seeders:
+
 Seeders
 -------
 These will install for you some seed packages (one or more of: :pypi:`pip`, :pypi:`setuptools`, :pypi:`wheel`) that
@@ -153,6 +155,70 @@ enables you to install additional python packages into the created virtual envir
   this is on Windows, Linux/macOS with symlinks this can be as low as ``100ms`` from 3+ seconds).
   To override the filesystem location of the seed cache, one can use the
   ``VIRTUALENV_OVERRIDE_APP_DATA`` environment variable.
+
+Stable seed links
+~~~~~~~~~~~~~~~~~
+
+On build machines where many virtual environments are created from the same :ref:`app-data <seeders>` cache,
+pass :option:`stable-seed-links` to install every seed package of the new environment as a *symlink* into a
+dedicated, reset-proof area of the app data cache instead of copying it:
+
+.. code-block:: console
+
+    virtualenv --app-data /path/to/cache --stable-seed-links .venv
+
+The flag turns on seed package symlinking directly; the separate :option:`symlink-app-data` flag does not need to be
+passed. Which packages are installed is still controlled by the usual options (``--pip``, ``--setuptools``,
+``--wheel`` and their ``--no-*`` counterparts). Once enabled, every seed package directory inside the
+environment's ``site-packages`` is a symlink, and both the packages and the generated console commands come from the
+wheels selected for that particular environment creation.
+
+Stable seed links are only available when **all** of the following hold; otherwise the flag is rejected with a
+:exc:`ValueError` (the command line exits with a non-zero status code and the destination is left untouched):
+
+- the platform is Linux,
+- the ``app-data`` seeder is used (the default; the ``pip`` seeder is not supported),
+- the app data cache is a persistent, writable folder (read-only caches and the temporary fallback used when the
+  configured folder is not writable are rejected), and
+- at least one seed package is enabled (:option:`no-seed` or disabling every package is rejected).
+
+How the stable links are built
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+For every selected wheel virtualenv calculates the SHA-256 digest of the complete wheel file and builds its install
+image once under ``<app-data>/stable-seed/<epoch>/<sha256-digest>``. The environment then symlinks that image into its
+``site-packages``. Keying images by content digest means that processes sharing one ``--app-data`` folder never
+interfere with each other: even when two environments select wheels with identical filenames but different bytes, each
+environment only ever links the image matching its own selected wheel.
+
+A ``seed-origin.json`` file written at the root of the environment (``DEST/seed-origin.json``) maps every installed
+seed package name to the lowercase hexadecimal SHA-256 digest of the wheel file it was installed from, for example:
+
+.. code-block:: json
+
+    {
+      "pip": "2913a38a2abf4ea6b64ab507bd9e967f3b53dc1ede74b01b0931e1ce548751af",
+      "setuptools": "ea8e00d7992054c4c592aeb892f6ad51fe1b4d90cc6947cc45c45717c40ec537"
+    }
+
+What happens when the cache is reset
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Ordinary cache content (downloaded wheels, regular install images, discovery data) lives next to the
+``stable-seed`` folder and is removed by :option:`reset-app-data`. The ``stable-seed`` folder itself is deliberately
+**not** deleted, because environments already delivered keep symlinks pointing into it:
+
+- environments created before the reset keep their existing symlinks and link targets unchanged, so they keep
+  importing the same seed packages and their generated commands keep running - even if the original wheel files have
+  since been deleted;
+- every reset bumps an *epoch* marker. Environments created after the reset build fresh images under the new epoch
+  directory and never link to pre-reset targets, even when the selected wheel is byte-for-byte identical to an older
+  one;
+- a session prepared through :func:`virtualenv.session_via_cli` before a reset but only run (``session.run()``)
+  afterwards is treated as a new creation as well: it reads the bumped epoch and links into the new generation.
+
+When the flag is omitted, environment creation and seed package linking/copying behave exactly as before; no
+``stable-seed`` folder and no ``seed-origin.json`` file are created.
 
 .. _wheels:
 

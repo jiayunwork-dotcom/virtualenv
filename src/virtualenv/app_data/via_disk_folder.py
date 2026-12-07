@@ -20,6 +20,19 @@ virtualenv-app-data
          ├── py_info.py
          ├── debug.py
          └── _virtualenv.py
+
+The ``stable-seed`` folder sits alongside the entries above and is deliberately not touched by
+:meth:`AppDataDiskFolder.reset`; it holds the install images symlinked by environments created with
+``--stable-seed-links``. Images are grouped by reset epoch (bumped on every reset) and wheel
+SHA-256 digest, e.g. ``stable-seed/<epoch>/<sha256>``, so old environments keep resolving their
+symlinks after a cache reset while new environments always get freshly built targets::
+
+stable-seed
+├── epoch                 <current epoch marker>
+├── 0
+│   └── <sha256 of wheel> <install image symlinked into the environment>
+└── 1
+    └── <sha256 of wheel>
 """  # noqa: D415
 
 from __future__ import annotations
@@ -45,9 +58,17 @@ class AppDataDiskFolder(AppData):
 
     transient = False
     can_update = True
+    can_stable_seed = True
+
+    #: folder holding seed install images symlinked by environments created with ``--stable-seed-links``;
+    #: it is intentionally kept out of :meth:`reset` so delivered environments keep resolving their links
+    stable_seed_folder = "stable-seed"
+    epoch_marker = "epoch"
 
     def __init__(self, folder) -> None:
         self.lock = ReentrantFileLock(folder)
+        self._stable_seed_epoch = None
+        self._stable_seed_epoch_mtime = None
 
     def __repr__(self) -> str:
         return f"{type(self).__name__}({self.lock.path})"
@@ -55,9 +76,52 @@ class AppDataDiskFolder(AppData):
     def __str__(self) -> str:
         return str(self.lock.path)
 
+    @property
+    def _stable_seed_root(self):
+        return self.lock.path / self.stable_seed_folder
+
     def reset(self):
         LOGGER.debug("reset app data folder %s", self.lock.path)
-        safe_delete(self.lock.path)
+        root = self.lock.path
+        if root.exists():
+            # keep the stable seed store, otherwise environments already delivered via --stable-seed-links
+            # would be left with dangling symlinks
+            for entry in root.iterdir():
+                if entry.name != self.stable_seed_folder:
+                    safe_delete(entry)
+        # bump the epoch so new environments never reuse link targets from before the reset,
+        # even when the selected wheel bytes are identical
+        self._write_stable_seed_epoch(self.stable_seed_epoch + 1)
+
+    @property
+    def stable_seed_epoch(self):
+        # re-read the marker whenever it changes on disk, so a session prepared before a reset
+        # (the marker is rewritten or removed) still picks the new epoch when it runs afterwards
+        marker = self._stable_seed_root / self.epoch_marker
+        try:
+            mtime = marker.stat().st_mtime_ns
+        except OSError:
+            mtime = None
+        if self._stable_seed_epoch is None or mtime != self._stable_seed_epoch_mtime:
+            try:
+                epoch = int(marker.read_text(encoding="utf-8").strip())
+            except (OSError, ValueError):
+                epoch = 0
+            self._stable_seed_epoch = epoch
+            self._stable_seed_epoch_mtime = mtime
+        return self._stable_seed_epoch
+
+    def _write_stable_seed_epoch(self, epoch):
+        marker_root = ReentrantFileLock(str(self._stable_seed_root))
+        with marker_root.lock_for_key(self.epoch_marker):
+            marker = self._stable_seed_root / self.epoch_marker
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.write_text(str(epoch), encoding="utf-8")
+            self._stable_seed_epoch = epoch
+            self._stable_seed_epoch_mtime = marker.stat().st_mtime_ns
+
+    def stable_seed_image(self, digest):
+        return self._stable_seed_root / str(self.stable_seed_epoch) / digest
 
     def close(self):
         """Do nothing."""

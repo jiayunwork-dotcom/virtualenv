@@ -13,6 +13,7 @@ LOGGER = logging.getLogger(__name__)
 class TempAppData(AppDataDiskFolder):
     transient = True
     can_update = False
+    can_stable_seed = False
 
     def __init__(self) -> None:
         super().__init__(folder=mkdtemp())

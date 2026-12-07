@@ -23,6 +23,18 @@ class SeederSelector(ComponentBuilder):
             action="store_true",
             dest="no_seed",
         )
+        self.parser.add_argument(
+            "--stable-seed-links",
+            dest="stable_seed_links",
+            action="store_true",
+            help=(
+                "install every seed package of the new environment as a symlink into a stable, "
+                "reset-proof part of the app data cache, and write a seed-origin.json manifest in "
+                "the environment (Linux only, requires the app-data seeder with a persistent, "
+                "writable app data cache and at least one seed package)"
+            ),
+            default=False,
+        )
 
     @staticmethod
     def _get_default():

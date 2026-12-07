@@ -9,6 +9,7 @@ from .via_disk_folder import AppDataDiskFolder, PyInfoStoreDisk
 
 class ReadOnlyAppData(AppDataDiskFolder):
     can_update = False
+    can_stable_seed = False
 
     def __init__(self, folder: str) -> None:
         if not os.path.isdir(folder):

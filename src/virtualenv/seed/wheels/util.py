@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from hashlib import sha256
 from operator import attrgetter
 from zipfile import ZipFile
 
@@ -10,6 +11,18 @@ class Wheel:
         # The wheel filename is {distribution}-{version}(-{build tag})?-{python tag}-{abi tag}-{platform tag}.whl
         self.path = path
         self._parts = path.stem.split("-")
+        self._digest = None
+
+    @property
+    def digest(self):
+        """SHA-256 digest of the complete wheel file, as a lowercase hexadecimal string."""
+        if self._digest is None:
+            hasher = sha256()
+            with self.path.open("rb") as file_handler:
+                for chunk in iter(lambda: file_handler.read(1024 * 1024), b""):
+                    hasher.update(chunk)
+            self._digest = hasher.hexdigest()
+        return self._digest
 
     @classmethod
     def from_path(cls, path):

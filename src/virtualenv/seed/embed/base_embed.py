@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import sys
 from abc import ABC
 from argparse import SUPPRESS
 from pathlib import Path
@@ -13,6 +14,9 @@ PERIODIC_UPDATE_ON_BY_DEFAULT = True
 
 
 class BaseEmbed(Seeder, ABC):
+    #: whether this seeder can satisfy the ``--stable-seed-links`` request
+    supports_stable_seed_links = False
+
     def __init__(self, options) -> None:
         super().__init__(options, enabled=options.no_seed is False)
 
@@ -32,6 +36,7 @@ class BaseEmbed(Seeder, ABC):
         self.no_wheel = options.no_wheel
         self.app_data = options.app_data
         self.periodic_update = not options.no_periodic_update
+        self.stable_seed_links = options.stable_seed_links
 
         if options.py_version[:2] >= (3, 9):
             if options.wheel is not None or options.no_wheel:
@@ -44,6 +49,25 @@ class BaseEmbed(Seeder, ABC):
 
         if not self.distribution_to_versions():
             self.enabled = False
+
+        if self.stable_seed_links:
+            self._validate_stable_seed_links()
+
+    def _validate_stable_seed_links(self):
+        reasons = []
+        if not type(self).supports_stable_seed_links:
+            reasons.append(
+                f"the {type(self).__name__} seeder cannot create stable seed links, only the app-data seeder can",
+            )
+        if sys.platform != "linux":
+            reasons.append("stable seed links are only supported on Linux")
+        if not getattr(self.app_data, "can_stable_seed", False):
+            reasons.append("the app data cache must be a persistent, writable folder")
+        if not self.enabled or not self.distribution_to_versions():
+            reasons.append("all seed packages are disabled")
+        if reasons:
+            msg = "--stable-seed-links cannot be used: " + "; ".join(reasons)
+            raise ValueError(msg)
 
     @classmethod
     def distributions(cls) -> dict[str, Version]:
