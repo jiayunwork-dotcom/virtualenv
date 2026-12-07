@@ -18,7 +18,12 @@ class PyEnvCfg:
 
     @classmethod
     def from_file(cls, path):
-        content = cls._read_values(path) if path.exists() else OrderedDict()
+        try:
+            content = cls._read_values(path) if path.exists() else OrderedDict()
+        except OSError:
+            # the file vanished (or is unreadable) due to a concurrent rebuild of the destination; treat it as
+            # absent, the configuration is rewritten when the environment is created anyway
+            content = OrderedDict()
         return PyEnvCfg(content, path)
 
     @staticmethod

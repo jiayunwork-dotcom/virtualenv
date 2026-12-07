@@ -1,0 +1,10 @@
+Add a ``--dest-owner TEAM`` CLI flag (and ``virtualenv.cli_run(["--dest-owner", TEAM, DEST])`` library usage) for
+team-owned managed destinations on Linux. When passed, the destination is created only when it does not exist yet
+and a ``.virtualenv-owner`` marker recording the team is written into it on success; an already managed
+destination can only be rebuilt by the same team passing ``--clear``, while an unmarked, foreign, or invalid
+destination is rejected with a :exc:`ValueError` before anything on disk is touched, as is a run without
+``--dest-owner`` targeting a managed destination. Runs on the same real path are serialized across threads and
+processes, failed managed runs are rolled back (a failed first creation leaves no destination, a failed rebuild
+restores the previous content), and a managed environment's ``bin/activate_this.py`` refuses to activate via
+``runpy.run_path`` when the on-disk owner marker no longer matches the team the script was generated for - by
+:user:`virtualenv`.

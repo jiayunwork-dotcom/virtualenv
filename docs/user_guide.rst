@@ -136,6 +136,52 @@ at the moment has two types of virtual environments:
   operations, such as CPython 2 on Windows, PyPy2 on Windows, CPython3 on Posix, PyPy3 on Posix, and so on; for a full
   list see :option:`creator`).
 
+Team-owned destinations
+~~~~~~~~~~~~~~~~~~~~~~~
+
+On build machines where many jobs may point at the same virtualenv directory, a later job recreating the
+environment with :option:`clear` could wipe the environment another job is still using. On Linux you can protect
+against this by managing the destination on behalf of a team with :option:`dest-owner`:
+
+.. code-block:: console
+
+    virtualenv --dest-owner my-team /path/to/venv
+
+The team name must match ``[A-Za-z0-9_-]{1,64}`` and is case sensitive. When the flag is passed:
+
+- the destination is created only when it does not exist yet, and on success a ``.virtualenv-owner`` marker file
+  recording the team (one line, newline terminated) is written into it;
+- an already managed destination can only be rebuilt by the same team explicitly passing :option:`clear` -
+  rebuilding with another team, or without :option:`clear`, is rejected;
+- the parent folder of the destination must already exist and the destination must not be a symbolic link;
+- anything else - an already existing destination without a marker, or an invalid marker - is rejected.
+
+Every rejection raises a :exc:`ValueError` (the command line exits with a non-zero status code) and leaves the
+destination exactly as it was. Symmetrically, a run *without* :option:`dest-owner` may only use destinations
+that carry no marker - a managed destination is left to its team instead of being cleared or adopted. Runs
+targeting the same real path - managed or not - are serialized across threads and processes, so concurrent
+invocations behave as if they had been executed one after another. A managed run that fails halfway is rolled
+back: a failed first creation leaves no destination behind, and a failed rebuild restores the previous files,
+links and marker, so the path can simply be retried.
+
+The same guarantees are available through the library interface, where the session only judges the ownership of
+the destination when :meth:`~virtualenv.run.session.Session.run` actually starts creating - preparing the session
+never claims the directory:
+
+.. code-block:: python
+
+    import virtualenv
+
+    virtualenv.cli_run(["--dest-owner", "my-team", "/path/to/venv"])
+
+    session = virtualenv.session_via_cli(["--dest-owner", "my-team", "/path/to/other"])
+    session.run()  # ownership is checked now, not when the session was prepared
+
+The ``bin/activate_this.py`` script of a managed environment refuses to activate via ``runpy.run_path`` when the
+on-disk marker no longer matches the team the script was generated for - a missing, invalid, or foreign marker
+raises a :exc:`RuntimeError` before the process environment or the Python search path are touched. Scripts of
+plain environments are unchanged.
+
 .. _seeders:
 
 Seeders

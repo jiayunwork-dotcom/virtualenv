@@ -22,6 +22,8 @@ class PythonActivator(ViaTemplateActivator):
             {
                 "__LIB_FOLDERS__": lib_folders,
                 "__DECODE_PATH__": "",
+                # team name for managed destinations, None for plain environments (rendered via repr)
+                "__VIRTUALENV_OWNER__": getattr(creator, "dest_owner", None),
             },
         )
         return replacements

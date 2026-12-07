@@ -16,6 +16,7 @@ from virtualenv.util.path import safe_delete
 from virtualenv.util.subprocess import run_cmd
 from virtualenv.version import __version__
 
+from .dest_owner import ensure_dest_owner_supported, locked_dest, validate_dest_owner
 from .pyenv_cfg import PyEnvCfg
 
 HERE = Path(os.path.abspath(__file__)).parent
@@ -26,6 +27,18 @@ LOGGER = logging.getLogger(__name__)
 class CreatorMeta:
     def __init__(self) -> None:
         self.error = None
+
+
+class DestValue(str):
+    """The parsed destination, remembering the raw user supplied value (before any symlink resolution)."""
+
+    __slots__ = ("raw",)
+    raw: str
+
+    def __new__(cls, value, raw):
+        result = super().__new__(cls, value)
+        result.raw = raw
+        return result
 
 
 class Creator(ABC):
@@ -43,6 +56,14 @@ class Creator(ABC):
         self.dest = Path(options.dest)
         self.clear = options.clear
         self.no_vcs_ignore = options.no_vcs_ignore
+        self.dest_owner = getattr(options, "dest_owner", None)
+        if self.dest_owner is not None:
+            ensure_dest_owner_supported()
+            validate_dest_owner(self.dest_owner)
+            raw_dest = getattr(options.dest, "raw", options.dest)
+            if os.path.islink(str(raw_dest)):
+                msg = f"--dest-owner requires the destination {raw_dest} to not be a symbolic link"
+                raise ValueError(msg)
         self.pyenv_cfg = PyEnvCfg.from_folder(self.dest)
         self.app_data = options.app_data
         self.env = options.env
@@ -55,6 +76,7 @@ class Creator(ABC):
             ("dest", str(self.dest)),
             ("clear", self.clear),
             ("no_vcs_ignore", self.no_vcs_ignore),
+            ("dest_owner", self.dest_owner),
         ]
 
     @classmethod
@@ -96,6 +118,18 @@ class Creator(ABC):
             action="store_true",
             help="don't create VCS ignore directive in the destination directory",
             default=False,
+        )
+        parser.add_argument(
+            "--dest-owner",
+            dest="dest_owner",
+            metavar="TEAM",
+            default=None,
+            help=(
+                "manage the destination as a team-owned directory (Linux only): TEAM must match "
+                "[A-Za-z0-9_-]{1,64} (case sensitive); the destination is created only when it does not exist "
+                "yet, may be rebuilt only by the same team passing --clear, and on success a .virtualenv-owner "
+                "marker file recording TEAM is written into it"
+            ),
         )
 
     @abstractmethod
@@ -142,16 +176,19 @@ class Creator(ABC):
             raise ArgumentTypeError(msg)
         dest = Path(os.path.abspath(str(value))).resolve()  # on Windows absolute does not imply resolve so use both
         value = dest
-        while dest:
-            if dest.exists():
-                if os.access(str(dest), os.W_OK):
-                    break
-                non_write_able(dest, value)
-            base, _ = dest.parent, dest.name
-            if base == dest:
-                non_write_able(dest, value)  # pragma: no cover
-            dest = base
-        return str(value)
+        # probe under the per-destination lock so a concurrent run rebuilding the same real path cannot make the
+        # write-ability check observe a transient (e.g. renamed away) state
+        with locked_dest(dest):
+            while dest:
+                if dest.exists():
+                    if os.access(str(dest), os.W_OK):
+                        break
+                    non_write_able(dest, value)
+                base, _ = dest.parent, dest.name
+                if base == dest:
+                    non_write_able(dest, value)  # pragma: no cover
+                dest = base
+        return DestValue(str(value), str(raw_value))
 
     def run(self):
         if self.dest.exists() and self.clear:
@@ -238,4 +275,5 @@ def get_env_debug_info(env_exe, debug_script, app_data, env):
 __all__ = [
     "Creator",
     "CreatorMeta",
+    "DestValue",
 ]

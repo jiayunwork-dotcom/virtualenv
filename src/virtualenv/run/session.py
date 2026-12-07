@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 import logging
 
+from virtualenv.create.dest_owner import session_destination
+
 LOGGER = logging.getLogger(__name__)
 
 
@@ -43,10 +45,13 @@ class Session:
         return self._activators
 
     def run(self):
-        self._create()
-        self._seed()
-        self._activate()
-        self.creator.pyenv_cfg.write()
+        # the destination is judged (and for managed destinations owned) only when the run actually starts,
+        # never when the session is prepared; runs on the same real path are serialized either way
+        with session_destination(self.creator):
+            self._create()
+            self._seed()
+            self._activate()
+            self.creator.pyenv_cfg.write()
 
     def _create(self):
         LOGGER.info("create virtual environment via %s", self.creator)
